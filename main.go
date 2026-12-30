@@ -18,26 +18,43 @@ func main() {
 	}
 	defer f.Close()
 
-	currentLine := ""
-	for {
-		buffer := make([]byte, 8)
-		n, err := f.Read(buffer)
-		if err != nil {
-			if currentLine != "" {
-				fmt.Printf("read: %s\n", currentLine)
-				currentLine = ""
-			}
-			if errors.Is(err, io.EOF) {
+	linesChannel := getLinesChannel(f)
+
+	for line := range linesChannel {
+		fmt.Printf("read: %s\n", line)
+	}
+}
+
+func getLinesChannel(f io.ReadCloser) <-chan string {
+
+	linesChannel := make(chan string)
+	go func() {
+		defer f.Close()
+		defer close(linesChannel)
+		currentLine := ""
+		for {
+			buffer := make([]byte, 8)
+			n, err := f.Read(buffer)
+			if err != nil {
+				if currentLine != "" {
+					fmt.Printf("read: %s\n", currentLine)
+					currentLine = ""
+				}
+				if errors.Is(err, io.EOF) {
+					break
+				}
+				fmt.Printf("error: %s\n", err.Error())
 				break
 			}
-			fmt.Printf("error: %s\n", err.Error())
-			break
+			str := string(buffer[:n])
+			parts := strings.Split(str, "\n")
+			for i := 0; i < len(parts)-1; i++ {
+				sentence := currentLine + parts[i]
+				linesChannel <- sentence
+				currentLine = ""
+			}
+			currentLine += parts[len(parts)-1]
 		}
-		parts := strings.Split(string(buffer[:n]), "\n")
-		for i := 0; i < len(parts)-1; i++ {
-			fmt.Printf("read: %s%s\n", currentLine, parts[i])
-			currentLine = ""
-		}
-		currentLine += parts[len(parts)-1]
-	}
+	}()
+	return linesChannel
 }
